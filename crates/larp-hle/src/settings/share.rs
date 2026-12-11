@@ -520,6 +520,79 @@ pub(super) fn export_path(s: &State) -> PathBuf {
     s.path.with_file_name(FILE_NAME)
 }
 
+/// How many saved profiles the menu offers.
+pub(super) const PROFILES: usize = 5;
+
+/// A profile's file: `profiles\profile-N.ini` beside `settings.ini`, in the
+/// export's format.
+pub(super) fn profile_path(s: &State, n: usize) -> PathBuf {
+    s.path.with_file_name("profiles").join(format!("profile-{n}.ini"))
+}
+
+/// The summaries of the profiles, read once and again after a save.
+static SUMMARIES: Mutex<[Option<Option<String>>; PROFILES]> = Mutex::new([const { None }; PROFILES]);
+
+/// What profile `n` holds, in a few words (`None`: empty).
+pub(super) fn profile_summary(s: &State, n: usize) -> Option<String> {
+    let mut cache = SUMMARIES.lock().unwrap_or_else(|e| e.into_inner());
+    cache[n - 1].get_or_insert_with(|| {
+        let bytes = std::fs::read(profile_path(s, n)).ok()?;
+        let lines = parse(&mouse::decode_controls(&bytes)).ok()?;
+        Some(summarize(&lines))
+    }).clone()
+}
+
+/// A profile's resolution, upscaler, frame generation and console.
+fn summarize(lines: &[Line]) -> String {
+    let get = |section: &str, key: &str| {
+        lines.iter().rev().find(|l| l.section == section && l.key == key).map(|l| l.value.as_str()).filter(|v| *v != "default")
+    };
+    let mut parts = Vec::new();
+    if let Some(r) = get(SETTINGS_SECTION, "resolution") {
+        parts.push(r.to_owned());
+    }
+    match get(SETTINGS_SECTION, "upscaler") {
+        Some("off") => parts.push("no upscaler".to_owned()),
+        u => parts.push(format!("{} {}", u.unwrap_or("dlss"), get(SETTINGS_SECTION, "upscaler_mode").unwrap_or("performance"))),
+    }
+    match get(SETTINGS_SECTION, "frame_generation") {
+        None | Some("off") => parts.push("FG off".to_owned()),
+        Some(n) => parts.push(format!("FG {n} {}", get(SETTINGS_SECTION, "frame_generator").unwrap_or(""))),
+    }
+    if let Some(c) = get(MENU_SECTION, "console") {
+        parts.push(if c == "series-s" { "Series S".to_owned() } else { "Series X".to_owned() });
+    }
+    parts.join(" · ").replace("  ", " ")
+}
+
+/// Writes every setting to profile `n`; the note says so.
+pub(super) fn save_profile(s: &State, n: usize) -> String {
+    let path = profile_path(s, n);
+    let entries = snapshot(s);
+    let result = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| save(&path, &render(&entries)));
+    SUMMARIES.lock().unwrap_or_else(|e| e.into_inner())[n - 1] = None;
+    match result {
+        Ok(()) => {
+            println!("settings       profile {n}: {} values written to {}", entries.len(), path.display());
+            larp_core::i18n::lookup("look.profile.saved").map_or_else(|| format!("Saved to profile {n}."), |m| m.replace("{0}", &n.to_string()))
+        }
+        Err(e) => {
+            println!("settings       profile {n}: {} not written ({e})", path.display());
+            larp_core::i18n::format("share.export_failed", &[&e])
+        }
+    }
+}
+
+/// Applies profile `n` as an import does; the note says what was applied.
+pub(super) fn load_profile(s: &mut State, n: usize) -> String {
+    let path = profile_path(s, n);
+    if !path.is_file() {
+        return larp_core::i18n::lookup("look.profile.load.empty")
+            .map_or_else(|| format!("Profile {n} is empty: save one first."), |m| m.replace("{0}", &n.to_string()));
+    }
+    import_file(s, &path)
+}
+
 /// Writes the export and shows it in Explorer; the note says where.
 pub(super) fn export(s: &State) -> String {
     let entries = snapshot(s);

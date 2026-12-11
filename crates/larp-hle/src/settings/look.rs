@@ -59,6 +59,12 @@ pub(super) enum Item {
     Restart,
     /// Keyboard driving (takes effect after a restart).
     KeyboardDriving,
+    /// Which saved profile Save and Load use (`super::share::PROFILES`).
+    ProfileSlot,
+    /// Saves every setting to the chosen profile (two presses over one kept).
+    ProfileSave,
+    /// Applies the chosen profile.
+    ProfileLoad,
 }
 
 struct Section {
@@ -81,6 +87,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
             ("look.section.image", &["gamma", "exposure"]),
             ("look.section.language", &["language"]),
             ("look.section.output", &["+stretch"]),
+            ("look.section.profiles", &["*profile_slot", "*profile_save", "*profile_load"]),
             ("look.section.menu", &["*style", "*see", "*text", "*export", "*import", "*restart"]),
         ],
     ),
@@ -178,6 +185,15 @@ fn tabs(s: &State) -> Vec<Tab> {
                             if k == "*restart" {
                                 return Some(Item::Restart);
                             }
+                            if k == "*profile_slot" {
+                                return Some(Item::ProfileSlot);
+                            }
+                            if k == "*profile_save" {
+                                return Some(Item::ProfileSave);
+                            }
+                            if k == "*profile_load" {
+                                return Some(Item::ProfileLoad);
+                            }
                             if k == "*export" {
                                 return Some(Item::Export);
                             }
@@ -232,6 +248,30 @@ fn t(key: &str) -> &str {
     larp_core::i18n::text(key)
 }
 
+/// A message, or `english` when the catalog has none.
+fn text_or<'a>(key: &str, english: &'a str) -> &'a str {
+    larp_core::i18n::lookup(key).unwrap_or(english)
+}
+
+/// A message with a number in place of `{0}`.
+fn text_n(key: &str, english: &str, n: usize) -> String {
+    text_or(key, english).replace("{0}", &n.to_string())
+}
+
+/// The profile Save and Load use, 1 to `PROFILES`.
+fn profile_slot(s: &State) -> usize {
+    menu::value(s, "profile_slot").and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, super::share::PROFILES)
+}
+
+/// "Profile 2 · 2560x1440 · dlss performance · FG off", or "Profile 2 (empty)".
+fn profile_name(s: &State, n: usize) -> String {
+    let name = text_n("look.profile.slot.value", "Profile {0}", n);
+    match super::share::profile_summary(s, n) {
+        Some(summary) => format!("{name} · {summary}"),
+        None => format!("{name} ({})", text_or("look.profile.empty", "empty")),
+    }
+}
+
 /// The new look's share of a press: `act`, the actions pressed or repeating.
 /// How many values a row has and the index of the one it has, in the order
 /// the help lists them; none for a row whose value is not chosen here.
@@ -248,6 +288,7 @@ fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
         Item::See => Some((menu::SEES.len(), menu::SEES.iter().position(|&v| v == menu::see(s)).unwrap_or(0))),
         Item::Console if !menu::console_fixed() => Some((2, usize::from(menu::series_s(s)))),
         Item::KeyboardDriving => Some((2, usize::from(mouse::keyboard_driving_wanted()))),
+        Item::ProfileSlot => Some((super::share::PROFILES, profile_slot(s) - 1)),
         _ => None,
     }
 }
@@ -285,7 +326,8 @@ fn set_to(s: &mut State, item: Item, to: usize) {
             }
         }
         Item::KeyboardDriving => menu::set_keyboard_driving(s, to != 0),
-        Item::Restart | Item::Export | Item::Import => {}
+        Item::ProfileSlot => menu::set_value(s, "profile_slot", Some(&(to + 1).to_string())),
+        Item::Restart | Item::Export | Item::Import | Item::ProfileSave | Item::ProfileLoad => {}
     }
 }
 
@@ -362,6 +404,24 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                     s.menu.note = Some(super::share::start_import(s));
                 }
             }
+            Some(Item::ProfileSave) => {
+                if act & CONFIRM != 0 {
+                    let n = profile_slot(s);
+                    let again = text_n("look.profile.save.again", "Profile {0} has settings: press again to replace them.", n);
+                    let kept = super::share::profile_summary(s, n).is_some();
+                    s.menu.note = Some(if kept && s.menu.note.as_deref() != Some(again.as_str()) {
+                        again
+                    } else {
+                        super::share::save_profile(s, n)
+                    });
+                }
+            }
+            Some(Item::ProfileLoad) => {
+                if act & CONFIRM != 0 {
+                    let n = profile_slot(s);
+                    s.menu.note = Some(super::share::load_profile(s, n));
+                }
+            }
             Some(Item::Restart) => {
                 if act & CONFIRM != 0 {
                     if !armed {
@@ -426,6 +486,12 @@ pub(super) fn act_on(s: &mut State, act: u32) {
             }
             Some(Item::Console) if menu::console_fixed() => {
                 s.menu.note = Some(t("look.console.cli").to_owned());
+            }
+            Some(Item::ProfileSlot) => {
+                let now = profile_slot(s) - 1;
+                let n = super::share::PROFILES;
+                let to = if act & RESET != 0 { 0 } else if back { (now + n - 1) % n } else { (now + 1) % n };
+                menu::set_value(s, "profile_slot", Some(&(to + 1).to_string()));
             }
             Some(Item::Console) => {
                 if act & RESET == 0 || menu::series_s(s) {
@@ -586,6 +652,40 @@ fn view(s: &State) -> View {
                     dim: false,
                     pending: false,
                 },
+                Item::ProfileSlot => {
+                    let values: Vec<String> = (1..=super::share::PROFILES).map(|n| profile_name(s, n)).collect();
+                    Line::Row {
+                        label: text_or("look.profile.slot.label", "Profile").to_owned(),
+                        value: values[profile_slot(s) - 1].clone(),
+                        values,
+                        control: Control::Choice,
+                        dim: false,
+                        pending: false,
+                    }
+                }
+                Item::ProfileSave => {
+                    let v = text_n("look.profile.save.value", "Save to profile {0}", profile_slot(s));
+                    Line::Row {
+                        label: text_or("look.profile.save.label", "Save profile").to_owned(),
+                        value: v.clone(),
+                        values: vec![v],
+                        control: Control::Choice,
+                        dim: false,
+                        pending: false,
+                    }
+                }
+                Item::ProfileLoad => {
+                    let n = profile_slot(s);
+                    let v = text_n("look.profile.load.value", "Load profile {0}", n);
+                    Line::Row {
+                        label: text_or("look.profile.load.label", "Load profile").to_owned(),
+                        value: v.clone(),
+                        values: vec![v],
+                        control: Control::Choice,
+                        dim: super::share::profile_summary(s, n).is_none(),
+                        pending: false,
+                    }
+                }
                 Item::Restart => Line::Row {
                     label: t("look.restart.label").to_owned(),
                     value: t("look.restart.value").to_owned(),
@@ -716,6 +816,24 @@ fn view(s: &State) -> View {
             t("look.share.import.about").to_owned(),
             Vec::new(),
             vec![t("look.share.effect").to_owned()],
+        ),
+        Some(Item::ProfileSlot) => (
+            text_or("look.profile.slot.label", "Profile").to_owned(),
+            text_or("look.profile.slot.about", "Which saved profile Save and Load use.").to_owned(),
+            (1..=super::share::PROFILES).map(|n| (profile_name(s, n), n == profile_slot(s))).collect(),
+            Vec::new(),
+        ),
+        Some(Item::ProfileSave) => (
+            text_or("look.profile.save.label", "Save profile").to_owned(),
+            text_or("look.profile.save.about", "Writes every F10 setting to the chosen profile.").to_owned(),
+            Vec::new(),
+            vec![profile_name(s, profile_slot(s))],
+        ),
+        Some(Item::ProfileLoad) => (
+            text_or("look.profile.load.label", "Load profile").to_owned(),
+            text_or("look.profile.load.about", "Applies the chosen profile's settings.").to_owned(),
+            Vec::new(),
+            vec![profile_name(s, profile_slot(s)), t("look.share.effect").to_owned()],
         ),
         Some(Item::Restart) => (
             t("look.restart.label").to_owned(),
