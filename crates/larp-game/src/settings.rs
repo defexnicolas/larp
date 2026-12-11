@@ -54,6 +54,9 @@ pub enum Target {
     /// Opt-in NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR /
     /// expanded BAR1 (> 256 MiB) when D3D12 `GPU_UPLOAD` is unavailable: 0 off, 1 on.
     NvapiCvv,
+    /// The card the host device is made on (`larp_gpu::gpu_choice`): n the
+    /// n-th hardware card of DXGI's high-performance order.
+    Gpu,
     /// The title's first-person view (`larp_hle::firstperson`): 0 off,
     /// 1 on.
     FirstPerson,
@@ -84,6 +87,7 @@ impl Target {
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
             Target::NvapiCvv => Some("off"),
+            Target::Gpu => Some("the first card of Windows' high-performance order"),
             Target::Language => Some("auto"),
             Target::FirstPerson => Some("off"),
         }
@@ -105,6 +109,7 @@ impl Target {
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::NvapiCvv
+            | Target::Gpu
             | Target::FirstPerson
             | Target::Language => false,
         }
@@ -321,11 +326,12 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler_mode",
         page: Page::Picture,
         label: "Upscaler mode",
-        about: "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
+        about: "Render size while DLSS, FSR or DittoSR upscales, each side as a part of the output's: native 1 (anti-aliasing alone), ultra quality 0.77, 0.75 (1920x1088 from 2560x1440), quality 0.667, balanced 0.58, performance 0.5, ultra performance 0.333, to the nearest multiple of 16 pixels.",
         target: Target::UpscalerScale,
         choices: &[
             c("native", 1.0),
             c("ultra quality", 0.77),
+            c("0.75", 0.75),
             c("quality", 2.0 / 3.0),
             c("balanced", 0.58),
             c("performance", 0.5),
@@ -413,7 +419,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "frame_generator",
         page: Page::Picture,
-        label: "Frame generator",
+        label: "Generation method",
         about: "What generates the pictures between the title's frames: NVIDIA DLSS frame generation, AMD FSR's, MVFG, the layer's own (any card, up to 6x), or DittoSR's (its ini's frame_gen=1). Each works with each upscaler.",
         target: Target::FrameGenerator,
         choices: &[c("dlss", 1.0), c("fsr", 2.0), c("mvfg", 3.0), c("ditto", 4.0)],
@@ -449,6 +455,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Start("host GPU upload buffers are chosen once at device startup"),
         env: Some("LARP_CVV"),
+    },
+    Setting {
+        key: "gpu",
+        page: Page::Picture,
+        label: "GPU",
+        about: "The card the game renders on, by its number in Windows' high-performance order (the menu lists them). It need not be the card the monitor is on: Windows copies the picture over.",
+        target: Target::Gpu,
+        choices: &[c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0)],
+        when: When::Start("the host device is made once, at start"),
+        env: Some("LARP_GPU"),
     },
     Setting {
         key: "first_person",

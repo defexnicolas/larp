@@ -386,13 +386,8 @@ fn default_adapter() -> Option<(String, windows::Win32::Foundation::LUID)> {
     unsafe {
         let mut listed = Vec::new();
         if let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)) {
-            // As in create_host_device: the order ends at the first error.
-            while let Ok(adapter) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
-                listed.len() as u32,
-                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
-            ) {
-                listed.push(adapter.GetDesc1().ok());
-            }
+            // The order create_host_device tries (the gpu setting's card first).
+            listed.extend(crate::gpu_choice::order(&factory).into_iter().map(|(_, desc)| desc));
         }
         let desc = match first_tried(&listed) {
             // A card without a description is tried there too; it has no

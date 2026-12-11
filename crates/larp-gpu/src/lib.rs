@@ -86,6 +86,7 @@ mod formatviews;
 mod halves;
 pub mod hdr;
 pub(crate) mod hudless;
+pub mod gpu_choice;
 mod host;
 pub mod nvapi;
 mod indirect;

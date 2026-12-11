@@ -106,7 +106,7 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
     ),
     (
         "look.tab.memory",
-        &[("look.section.memory", &["+stream_budget", "+card_budget", "*heap", "nvapi_cvv"])],
+        &[("look.section.memory", &["+stream_budget", "+card_budget", "*heap", "nvapi_cvv", "gpu"])],
     ),
     (
         "look.tab.upscaling",
@@ -636,11 +636,11 @@ fn view(s: &State) -> View {
                     let values: Vec<String> = o.values.iter().map(|v| super::extra::name(v.1).to_owned()).collect();
                     let off_on = o.values.len() == 2 && o.values.iter().all(|v| v.1.starts_with("menu.choice.o"));
                     Line::Row {
-                        label: t(&format!("look.start.{}.label", o.key)).to_owned(),
+                        label: sub_label(o.key, t(&format!("look.start.{}.label", o.key))),
                         value: values[at].clone(),
                         control: if off_on { Control::Switch(o.values[at].0 == "1") } else { Control::Choice },
                         values,
-                        dim: fixed,
+                        dim: fixed || (SUB_OF_FRAME_GENERATION.contains(&o.key) && !frame_generation_on(s)),
                         pending: false,
                     }
                 }
@@ -668,7 +668,7 @@ fn view(s: &State) -> View {
                 }
                 Item::Opt(o) => {
                     let opt = &s.opts[o];
-                    let label = menu::setting_label(opt.def).to_owned();
+                    let label = sub_label(opt.def.key, menu::setting_label(opt.def));
                     match &opt.env {
                         Some((text, _)) => Line::Row {
                             label,
@@ -919,11 +919,25 @@ fn upscaler_on(s: &State) -> bool {
     opt_of(s, "upscaler").and_then(value_of).is_none_or(|v| v != 0.0)
 }
 
+/// Options shown as part of "Frame generation", indented under it.
+const SUB_OF_FRAME_GENERATION: [&str; 2] = ["frame_generator", "fg_backend"];
+
+/// Whether frame generation is asked for (any multiplier, not off).
+fn frame_generation_on(s: &State) -> bool {
+    opt_of(s, "frame_generation").and_then(value_of).is_some_and(|v| v != 0.0)
+}
+
+/// A row's label, indented under its parent for a sub-option.
+fn sub_label(key: &str, label: &str) -> String {
+    if SUB_OF_FRAME_GENERATION.contains(&key) { format!("    · {label}") } else { label.to_owned() }
+}
+
 /// Whether the option does nothing as the others stand.
 fn unused(s: &State, opt: &super::Opt) -> bool {
     match opt.def.key {
         "scaling_mode" => upscaler_on(s),
         "upscaler_mode" => !upscaler_on(s),
+        "frame_generator" => !frame_generation_on(s),
         _ => false,
     }
 }
