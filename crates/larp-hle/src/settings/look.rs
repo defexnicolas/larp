@@ -237,7 +237,7 @@ fn t(key: &str) -> &str {
 /// the help lists them; none for a row whose value is not chosen here.
 fn values_of(s: &State, item: &Item) -> Option<(usize, usize)> {
     match *item {
-        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].def.choices.len() + 1, menu::index(s.opts[o].wanted))),
+        Item::Opt(o) if s.opts[o].env.is_none() => Some((s.opts[o].shown_choices() + 1, menu::index(s.opts[o].wanted))),
         Item::Style => Some((2, usize::from(menu::classic(s)))),
         Item::Text => Some((TEXTS.len(), TEXTS.iter().position(|t| t.0 == text_size(s).0).unwrap_or(0))),
         Item::Heap => {
@@ -443,7 +443,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 Some(var) => s.menu.note = Some(larp_core::i18n::format("menu.note.fixed_by_env", &[&var])),
                 None if act & RESET != 0 => menu::change(s, o, None),
                 None => {
-                    let count = s.opts[o].def.choices.len() + 1;
+                    let count = s.opts[o].shown_choices() + 1;
                     let now = menu::index(s.opts[o].wanted);
                     let next = if back { (now + count - 1) % count } else { (now + 1) % count };
                     menu::change(s, o, menu::pick(next));
@@ -680,7 +680,7 @@ fn view(s: &State) -> View {
                         },
                         None => {
                             let values: Vec<String> = std::iter::once(opt.display_text(None))
-                                .chain((0..opt.def.choices.len()).map(|i| opt.display_text(Some(i))))
+                                .chain((0..opt.shown_choices()).map(|i| opt.display_text(Some(i))))
                                 .collect();
                             let texts: Vec<&str> = opt.def.choices.iter().map(|c| c.text).collect();
                             let control = match opt.wanted {
@@ -816,7 +816,7 @@ fn view(s: &State) -> View {
                 _ => whose.to_owned(),
             };
             let mut options = vec![(with_size(s, opt, None, default_text), opt.wanted.is_none())];
-            options.extend((0..opt.def.choices.len()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
+            options.extend((0..opt.shown_choices()).map(|i| (with_size(s, opt, Some(i), opt.display_text(Some(i))), opt.wanted == Some(i))));
             let mut notes = Vec::new();
             if matches!(opt.def.key, "scaling_mode" | "upscaler_mode") {
                 let (w, h) = output_size(s);

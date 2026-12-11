@@ -595,7 +595,7 @@ fn act_on(s: &mut State, act: u32) {
         return;
     }
     if let Some(e) = s.menu.edit.filter(|_| !special(o)) {
-        let n = s.opts[o].def.choices.len() + 1;
+        let n = s.opts[o].shown_choices() + 1;
         if act & (UP | LEFT) != 0 {
             s.menu.edit = Some((e + n - 1) % n);
         } else if act & (DOWN | RIGHT) != 0 {

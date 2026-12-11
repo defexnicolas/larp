@@ -110,9 +110,9 @@ pub(crate) fn note_in_use(name: &str) {
     *IN_USE.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_owned());
 }
 
-/// The menu's line: the cards by number and the one in use.
-pub fn status() -> String {
-    let names = NAMES.get_or_init(|| {
+/// The hardware cards' names, in the order the numbers follow.
+pub fn names() -> &'static [String] {
+    NAMES.get_or_init(|| {
         // SAFETY: plain factory and adapter queries.
         unsafe { CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0)) }
             .map(|f| {
@@ -130,11 +130,14 @@ pub fn status() -> String {
                 out
             })
             .unwrap_or_default()
-    });
-    let cards = names.iter().enumerate().map(|(i, n)| format!("{} = {n}", i + 1)).collect::<Vec<_>>().join(", ");
+    })
+}
+
+/// The menu's line: the card in use.
+pub fn status() -> String {
     match IN_USE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        Some(used) => format!("in use: {used} ({cards})"),
-        None => cards,
+        Some(used) => format!("in use: {used}"),
+        None => String::new(),
     }
 }
 

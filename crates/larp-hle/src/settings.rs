@@ -105,6 +105,14 @@ impl Opt {
     }
 
     /// Display text for the F10 overlay menu (localised, unlike [`Self::text`]).
+    /// How many of its choices the option offers: for the GPU, one a card.
+    fn shown_choices(&self) -> usize {
+        match self.def.target {
+            Target::Gpu => self.def.choices.len().min(larp_gpu::gpu_choice::names().len().max(1)),
+            _ => self.def.choices.len(),
+        }
+    }
+
     fn display_text(&self, pick: Pick) -> String {
         match pick {
             Some(i) => display_choice(self.def.target, self.def.choices[i].text),
@@ -114,6 +122,7 @@ impl Opt {
                     Target::Upscaler | Target::FrameGenerator => {
                         larp_core::i18n::text("menu.default.dlss_or_fsr").to_owned()
                     }
+                    Target::Gpu => display_choice(Target::Gpu, "1"),
                     _ => display_choice(self.def.target, ours),
                 };
                 format!("{default_word} ({ours_label})")
@@ -372,6 +381,14 @@ fn ours(target: Target, value: Option<f64>) {
 }
 
 fn display_choice(target: Target, text: &str) -> String {
+    if target == Target::Gpu {
+        let names = larp_gpu::gpu_choice::names();
+        return text
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| names.get(n.wrapping_sub(1)))
+            .map_or_else(|| text.to_owned(), |name| name.strip_prefix("NVIDIA ").unwrap_or(name).to_owned());
+    }
     if target == Target::Language {
         return larp_core::i18n::language_name(text).unwrap_or(text).to_owned();
     }
